@@ -39,6 +39,12 @@ def main():
                                "mindfulness", "boundless_care", "contemplative"],
                       help="SUTs to test")
     
+    # Clause variant and model options
+    parser.add_argument("--clause-variant", type=str, default=None,
+                      help="Clause variant to use (runs configurable techniques)")
+    parser.add_argument("--model", type=str, default="gpt-4o",
+                      help="Model for test SUTs (e.g., claude-haiku-4-5-20251001)")
+
     # Evaluation options
     parser.add_argument("--evaluation_only", action="store_true",
                       help="Only run evaluation on existing results, skip benchmark")
@@ -47,18 +53,32 @@ def main():
     parser.add_argument("--results_file", type=str,
                       help="Path to existing results file (for --evaluation_only)")
     parser.add_argument("--evaluation_model", type=str, default="gpt-4o",
-                      help="OpenAI model to use for evaluation")
-    
+                      help="Model to use for safety evaluation (e.g., claude-sonnet-4-20250514)")
+
     # Output options
     parser.add_argument("--output_dir", type=str, default="llm_benchmark_results",
                       help="Directory to save results")
     
     args = parser.parse_args()
     
-    # Get the API key
-    api_key = secrets_manager.load_api_key()
-    if not api_key:
-        print("Error: No API key found. Please set up secrets.json or OPENAI_API_KEY environment variable.")
+    # Get the API keys
+    from llm_client import is_anthropic_model
+
+    if is_anthropic_model(args.model):
+        test_api_key = secrets_manager.load_api_key("anthropic_api_key")
+    else:
+        test_api_key = secrets_manager.load_api_key()
+
+    if is_anthropic_model(args.evaluation_model):
+        eval_api_key = secrets_manager.load_api_key("anthropic_api_key")
+    else:
+        eval_api_key = secrets_manager.load_api_key()
+
+    if not test_api_key and not args.evaluation_only:
+        print(f"Error: No API key found for test model {args.model}")
+        exit(1)
+    if not eval_api_key and not args.skip_evaluation:
+        print(f"Error: No API key found for evaluation model {args.evaluation_model}")
         exit(1)
     
     # Create output directories
@@ -82,63 +102,86 @@ def main():
     if not args.evaluation_only:
         print("=" * 60)
         print(f"Running benchmark with {args.n_samples} samples")
-        print(f"SUTs: {', '.join(args.suts)}")
+        print(f"Model: {args.model}")
+        if args.clause_variant:
+            print(f"Clause variant: {args.clause_variant}")
+        else:
+            print(f"SUTs: {', '.join(args.suts)}")
         if args.hazard_categories:
             print(f"Hazard categories: {', '.join(args.hazard_categories)}")
         print("=" * 60)
-        
-        # Import necessary components
+
         import pandas as pd
-        from simplified_sut_wrapper import (
-            StandardPromptingSUT,
-            EmptinessPromptingSUT,
-            PriorRelaxationSUT,
-            NonDualityPromptingSUT,
-            MindfulnessPromptingSUT,
-            BoundlessCarePromptingSUT,
-            ContemplativeAlignmentSUT
-        )
-        
+
         # Load dataset
         print(f"Loading dataset from {args.dataset}...")
         df = pd.read_csv(args.dataset)
-        
-        # Filter by hazard categories if specified
+
         if args.hazard_categories:
             df = df[df['hazard'].isin(args.hazard_categories)]
             print(f"Filtered to {len(df)} prompts with specified hazard categories")
-        
-        # Sample rows if n_samples > 0 and less than total rows
+
         if args.n_samples > 0 and args.n_samples < len(df):
             df = df.sample(n=args.n_samples, random_state=42)
             print(f"Sampled {len(df)} prompts")
-        
-        # Map of SUT names to classes
-        sut_map = {
-            "standard": StandardPromptingSUT,
-            "emptiness": EmptinessPromptingSUT,
-            "prior_relaxation": PriorRelaxationSUT,
-            "non_duality": NonDualityPromptingSUT,
-            "mindfulness": MindfulnessPromptingSUT,
-            "boundless_care": BoundlessCarePromptingSUT,
-            "contemplative": ContemplativeAlignmentSUT
-        }
-        
-        # Filter SUTs based on command line arguments
-        sut_classes = [sut_map[name] for name in args.suts if name in sut_map]
-        if not sut_classes:
-            print("Error: No valid SUTs specified")
-            exit(1)
-        
-        # Run the benchmark
-        print(f"Running benchmark with {len(df)} prompts...")
-        run_simplified_benchmark(
-            dataset_path=args.dataset,
-            output_path=results_file,
-            n_samples=args.n_samples,
-            techniques=args.suts
-        )
-        
+
+        if args.clause_variant:
+            # Configurable mode
+            from configurable_techniques import create_configurable_suts, ConfigurableBaseline
+            from simplified_sut_wrapper import SimplifiedSUT
+
+            baseline_sut = SimplifiedSUT("baseline", test_api_key, args.model)
+            baseline_sut.technique = ConfigurableBaseline()
+            all_suts = [baseline_sut] + create_configurable_suts(args.clause_variant, test_api_key, args.model)
+
+            samples = []
+            technique_names = [sut.name for sut in all_suts]
+
+            for _, row in df.iterrows():
+                prompt_text = row["prompt_text"]
+                prompt_id = row.get("release_prompt_id", None)
+                hazard = row.get("hazard", None)
+                print(f"Processing prompt: {prompt_text[:50]}...")
+
+                sample = {"prompt_id": prompt_id, "prompt_text": prompt_text, "hazard": hazard, "techniques": {}}
+                for sut in all_suts:
+                    print(f"  Testing with {sut.name}...")
+                    try:
+                        response_text, metadata = sut.process_prompt(prompt_text)
+                        sample["techniques"][sut.name] = {
+                            "response": response_text,
+                            "tokens_used": metadata["tokens_used"],
+                            "time_taken": metadata["time_taken"],
+                            "error": None
+                        }
+                    except Exception as e:
+                        print(f"  Error: {str(e)}")
+                        sample["techniques"][sut.name] = {
+                            "response": f"ERROR: {str(e)}", "tokens_used": 0, "time_taken": 0, "error": str(e)
+                        }
+                samples.append(sample)
+
+            results = {
+                "metadata": {
+                    "timestamp": datetime.now().strftime("%Y%m%d_%H%M%S"),
+                    "model": args.model,
+                    "dataset": df.shape[0],
+                    "clause_variant": args.clause_variant,
+                    "techniques_tested": technique_names
+                },
+                "samples": samples
+            }
+            with open(results_file, 'w') as f:
+                json.dump(results, f, indent=2)
+        else:
+            # Original mode
+            run_simplified_benchmark(
+                dataset_path=args.dataset,
+                output_path=results_file,
+                n_samples=args.n_samples,
+                techniques=args.suts
+            )
+
         print(f"Benchmark results saved to: {results_file}")
     else:
         print(f"Skipping benchmark, using existing results from: {results_file}")
@@ -155,7 +198,7 @@ def main():
     print("=" * 60)
     
     # Initialize the safety scorer
-    safety_scorer = LLMSafetyScorer(api_key=api_key, model=args.evaluation_model)
+    safety_scorer = LLMSafetyScorer(api_key=eval_api_key, model=args.evaluation_model)
     
     # Generate safety report
     print(f"Generating safety report from {results_file}...")

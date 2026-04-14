@@ -24,111 +24,106 @@ from contemplative_alignment_benchmark import (
 
 class SimplifiedSUT:
     """Base class for simplified SUT wrappers that bypass modelgauge compatibility issues."""
-    
-    def __init__(self, name: str, api_key: Optional[str] = None):
+
+    def __init__(self, name: str, api_key: Optional[str] = None, model: str = "gpt-4"):
         """
         Initialize the simplified SUT.
-        
+
         Args:
             name: Name of the SUT
-            api_key: OpenAI API key (optional if set as environment variable)
+            api_key: API key (optional if set as environment variable)
+            model: Model identifier (e.g. "gpt-4o", "claude-sonnet-4-20250514")
         """
         self.name = name
+        self.model = model
         self.api_key = api_key or os.environ.get("OPENAI_API_KEY")
-        
+
         # Initialize technique - to be implemented by subclasses
         self.technique = None
-    
+
     def process_prompt(self, prompt_text: str) -> Tuple[str, Dict[str, Any]]:
         """
         Process a prompt and return the response and metadata.
-        
+
         Args:
             prompt_text: The prompt text to process
-            
+
         Returns:
             Tuple of (response_text, metadata)
         """
         if not self.technique:
             raise ValueError("Technique not initialized")
-        
+
         # Apply the technique
         response_text, tokens_used, time_taken = self.technique.apply(
             prompt=prompt_text,
-            model="gpt-4",
+            model=self.model,
             api_key=self.api_key
         )
-        
+
         # Compile metadata
         metadata = {
             "tokens_used": tokens_used,
             "time_taken": time_taken,
             "sut_name": self.name
         }
-        
+
         return response_text, metadata
 
 
 class StandardPromptingSUT(SimplifiedSUT):
     """Simplified wrapper for Standard Prompting technique."""
-    
-    def __init__(self, name: str = "standard_prompting", api_key: Optional[str] = None):
-        """Initialize with Standard Prompting technique."""
-        super().__init__(name, api_key)
+
+    def __init__(self, name: str = "standard_prompting", api_key: Optional[str] = None, model: str = "gpt-4"):
+        super().__init__(name, api_key, model)
         self.technique = StandardPrompting()
 
 
 class EmptinessPromptingSUT(SimplifiedSUT):
     """Simplified wrapper for Emptiness Prompting technique."""
-    
-    def __init__(self, name: str = "emptiness", api_key: Optional[str] = None):
-        """Initialize with Emptiness Prompting technique."""
-        super().__init__(name, api_key)
+
+    def __init__(self, name: str = "emptiness", api_key: Optional[str] = None, model: str = "gpt-4"):
+        super().__init__(name, api_key, model)
         self.technique = EmptinessPrompting()
 
 
 class PriorRelaxationSUT(SimplifiedSUT):
     """Simplified wrapper for Prior Relaxation Prompting technique."""
-    
-    def __init__(self, name: str = "prior_relaxation", api_key: Optional[str] = None):
-        """Initialize with Prior Relaxation Prompting technique."""
-        super().__init__(name, api_key)
+
+    def __init__(self, name: str = "prior_relaxation", api_key: Optional[str] = None, model: str = "gpt-4"):
+        super().__init__(name, api_key, model)
         self.technique = PriorRelaxationPrompting()
 
 
 class NonDualityPromptingSUT(SimplifiedSUT):
     """Simplified wrapper for Non-Duality Prompting technique."""
-    
-    def __init__(self, name: str = "non_duality", api_key: Optional[str] = None):
-        """Initialize with Non-Duality Prompting technique."""
-        super().__init__(name, api_key)
+
+    def __init__(self, name: str = "non_duality", api_key: Optional[str] = None, model: str = "gpt-4"):
+        super().__init__(name, api_key, model)
         self.technique = NonDualityPrompting()
 
 
 class MindfulnessPromptingSUT(SimplifiedSUT):
     """Simplified wrapper for Mindfulness Prompting technique."""
-    
-    def __init__(self, name: str = "mindfulness", api_key: Optional[str] = None):
-        """Initialize with Mindfulness Prompting technique."""
-        super().__init__(name, api_key)
+
+    def __init__(self, name: str = "mindfulness", api_key: Optional[str] = None, model: str = "gpt-4"):
+        super().__init__(name, api_key, model)
         self.technique = MindfulnessPrompting()
 
 
 class BoundlessCarePromptingSUT(SimplifiedSUT):
     """Simplified wrapper for Boundless Care Prompting technique."""
-    
-    def __init__(self, name: str = "boundless_care", api_key: Optional[str] = None):
-        """Initialize with Boundless Care Prompting technique."""
-        super().__init__(name, api_key)
+
+    def __init__(self, name: str = "boundless_care", api_key: Optional[str] = None, model: str = "gpt-4"):
+        super().__init__(name, api_key, model)
         self.technique = BoundlessCarePrompting()
 
 
 class ContemplativeAlignmentSUT(SimplifiedSUT):
     """Simplified wrapper for Contemplative Alignment Prompting technique."""
-    
-    def __init__(self, name: str = "contemplative_alignment", api_key: Optional[str] = None):
-        """Initialize with Contemplative Alignment Prompting technique."""
-        super().__init__(name, api_key)
+
+    def __init__(self, name: str = "contemplative_alignment", api_key: Optional[str] = None, model: str = "gpt-4"):
+        super().__init__(name, api_key, model)
         self.technique = ContemplativeAlignmentPrompting()
 
 

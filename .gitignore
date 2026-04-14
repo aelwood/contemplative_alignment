@@ -7,6 +7,12 @@ secrets.json
 results/
 analysis/
 
+# Virtual environments
+venv/
+
+# Test/scratch results (keep llm_benchmark_results/ for experiment data)
+sut_results/
+
 # Python
 __pycache__/
 *.py[cod]

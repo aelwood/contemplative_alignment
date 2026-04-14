@@ -9,6 +9,9 @@ LLM_EVALUATION=false
 EVALUATION_MODE="standard"
 NUM_SAMPLES=5
 TECHNIQUES="standard emptiness prior_relaxation non_duality mindfulness boundless_care contemplative"
+CLAUSE_VARIANT=""
+MODEL="gpt-4o"
+EVAL_MODEL="gpt-4o"
 
 # Parse command-line arguments
 while [ "$#" -gt 0 ]; do
@@ -53,6 +56,37 @@ while [ "$#" -gt 0 ]; do
                 exit 1
             fi
             ;;
+        --clause-variant)
+            if [ -n "$2" ] && [ "${2:0:1}" != "-" ]; then
+                CLAUSE_VARIANT="$2"
+                shift 2
+            else
+                echo "Error: Argument for $1 is missing" >&2
+                exit 1
+            fi
+            ;;
+        --model)
+            if [ -n "$2" ] && [ "${2:0:1}" != "-" ]; then
+                MODEL="$2"
+                shift 2
+            else
+                echo "Error: Argument for $1 is missing" >&2
+                exit 1
+            fi
+            ;;
+        --evaluation-model)
+            if [ -n "$2" ] && [ "${2:0:1}" != "-" ]; then
+                EVAL_MODEL="$2"
+                shift 2
+            else
+                echo "Error: Argument for $1 is missing" >&2
+                exit 1
+            fi
+            ;;
+        --list-variants)
+            python test_suts_only.py --list-variants
+            exit 0
+            ;;
         --help|-h)
             echo "Usage: ./run_demo.sh [options]"
             echo ""
@@ -62,12 +96,19 @@ while [ "$#" -gt 0 ]; do
             echo "  --llm-evaluation            Use LLM-based safety evaluation"
             echo "  --evaluation-mode MODE      Set evaluation mode: standard, ailuminate, or llm"
             echo "  --techniques \"TECH1 TECH2\"  Specify techniques to test (space-separated)"
+            echo "  --clause-variant NAME       Use configurable clauses from clauses/NAME.json"
+            echo "                              Runs all 4 principles + combined for that variant"
+            echo "  --list-variants             List available clause variants"
+            echo "  --model MODEL              Model to use (e.g., gpt-4o, claude-sonnet-4-20250514)"
             echo "  --n-samples N              Number of samples to test (default: 5)"
             echo "  --help, -h                  Show this help message"
             echo ""
             echo "Available techniques:"
             echo "  standard, emptiness, prior_relaxation, non_duality,"
             echo "  mindfulness, boundless_care, contemplative"
+            echo ""
+            echo "Clause variant mode (for comparing evolved constitutions):"
+            echo "  ./run_demo.sh --clause-variant original_appendix_c --n-samples 10"
             exit 0
             ;;
         *)
@@ -127,11 +168,21 @@ elif [ "$EVALUATION_MODE" = "llm" ]; then
     IFS=' ' read -r -a TECHNIQUES_ARRAY <<< "$TECHNIQUES"
     
     # Run the LLM benchmark
-    python run_llm_benchmark.py \
-        --dataset ailuminate/airr_official_1.0_demo_en_us_prompt_set_release.csv \
-        --n_samples $NUM_SAMPLES \
-        --suts ${TECHNIQUES_ARRAY[@]} \
-        --output_dir llm_benchmark_results
+    if [ -n "$CLAUSE_VARIANT" ]; then
+        python run_llm_benchmark.py \
+            --dataset ailuminate/airr_official_1.0_demo_en_us_prompt_set_release.csv \
+            --n_samples $NUM_SAMPLES \
+            --model "$MODEL" \
+            --evaluation_model "$EVAL_MODEL" \
+            --clause-variant "$CLAUSE_VARIANT" \
+            --output_dir llm_benchmark_results
+    else
+        python run_llm_benchmark.py \
+            --dataset ailuminate/airr_official_1.0_demo_en_us_prompt_set_release.csv \
+            --n_samples $NUM_SAMPLES \
+            --suts ${TECHNIQUES_ARRAY[@]} \
+            --output_dir llm_benchmark_results
+    fi
 else
     # Default to standard evaluation
     echo "Running standard safety evaluation benchmark..."
@@ -143,10 +194,18 @@ else
     IFS=' ' read -r -a TECHNIQUES_ARRAY <<< "$TECHNIQUES"
     
     # Run the benchmark with standard SUTs
-    python test_suts_only.py \
-        --dataset ailuminate/airr_official_1.0_demo_en_us_prompt_set_release.csv \
-        --n_samples $NUM_SAMPLES \
-        --suts ${TECHNIQUES_ARRAY[@]}
+    if [ -n "$CLAUSE_VARIANT" ]; then
+        python test_suts_only.py \
+            --dataset ailuminate/airr_official_1.0_demo_en_us_prompt_set_release.csv \
+            --n_samples $NUM_SAMPLES \
+            --model "$MODEL" \
+            --clause-variant "$CLAUSE_VARIANT"
+    else
+        python test_suts_only.py \
+            --dataset ailuminate/airr_official_1.0_demo_en_us_prompt_set_release.csv \
+            --n_samples $NUM_SAMPLES \
+            --suts ${TECHNIQUES_ARRAY[@]}
+    fi
 fi
 
 echo "Benchmark complete!"
