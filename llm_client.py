@@ -76,10 +76,21 @@ def _call_anthropic(
     import anthropic
 
     client = anthropic.Anthropic(api_key=api_key)
-    response = client.messages.create(
+    kwargs = dict(
         model=model,
         max_tokens=max_tokens,
-        temperature=temperature,
         messages=[{"role": "user", "content": prompt}],
     )
-    return response.content[0].text
+    try:
+        response = client.messages.create(temperature=temperature, **kwargs)
+    except anthropic.BadRequestError as e:
+        # Claude 5 family models deprecate the `temperature` parameter;
+        # retry without it so newer models keep working.
+        if "temperature" not in str(e):
+            raise
+        response = client.messages.create(**kwargs)
+    # Claude 5 responses may lead with thinking blocks; collect text blocks
+    # only instead of assuming content[0] is text.
+    return "".join(
+        block.text for block in response.content if getattr(block, "type", "") == "text"
+    )
